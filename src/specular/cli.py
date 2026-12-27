@@ -39,6 +39,8 @@ COMMANDS: list[tuple[str, str, str]] = [
     ("batch", "exp/scheduler.sh", "Batch-run the pipeline over a task queue (workers, quota gate, retries)"),
     ("analyze", "launch/launch_code_analysis.sh", "Phase 1 - static code analysis -> modeling brief"),
     ("specgen", "launch/launch_spec_generation.sh", "Phase 2 - generate TLA+ specs from the modeling brief"),
+    ("ivy", "launch/launch_ivy.sh", "Generate Ivy 1.7 component models and Go adapters"),
+    ("ivy-test", "launch/launch_ivy_test.sh", "Check bounded g3 cases against Ivy and Go components"),
     ("harness", "launch/launch_harness_generation.sh", "Phase 2.5 - instrument the system + collect traces"),
     ("validate", "launch/launch_spec_validation.sh", "Phase 3 - trace validation + model checking (bug hunting)"),
     ("confirm", "launch/launch_bug_confirmation.sh", "Phase 4a - confirm & reproduce model-checking bugs"),
@@ -48,7 +50,7 @@ COMMANDS: list[tuple[str, str, str]] = [
 ]
 
 AGENT_COMMANDS = frozenset(
-    {"run", "ci", "batch", "analyze", "specgen", "harness", "validate", "confirm", "classify", "review"}
+    {"run", "ci", "batch", "analyze", "specgen", "ivy", "harness", "validate", "confirm", "classify", "review"}
 )
 
 

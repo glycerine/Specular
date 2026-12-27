@@ -436,6 +436,65 @@ Only unfinished conversations can be resumed. If resume state is unavailable, Sp
 specular run --run-id=my-run --fresh-context --skip-analysis --skip-specgen --skip-harness
 ```
 
+## Ivy component tests for Go
+
+Use the standalone Ivy commands with a Go module. The existing TLA+ pipeline
+continues to run independently. From the Specular checkout, generate an
+inventory, executable Ivy 1.7 contracts, and Go adapters with a configured
+agent. A modeling brief in the output directory is optional.
+
+```bash
+./specular ivy --agent=codex --artifact=/path/to/go-module demo
+```
+
+Read `.specular-output/ivy/coverage.md`, compare `components.json` with the
+actual component boundaries and inspect each `model.ivy` and `adapter.go`.
+The next command compiles and executes generated code and the target package.
+Run it in a trusted or isolated environment. Use `--model-only` to omit the
+implementation pass. The adapter must still be present in the inventory.
+
+```bash
+./specular ivy-test .specular-output/ivy --target /path/to/go-module \
+  --goivy ~/ivy/goivy --depth 2 --seed 42
+```
+
+To run the included two-component example without an agent, build g3 and use
+the local Go Ivy source. Pont defaults to `/usr/local/dev-go/go/bin/go`.
+Override it with `--go`. Without `--goivy`, the runner uses `ivy2go` on PATH
+or the executable supplied with `--ivy2go`.
+
+```bash
+tools=$(mktemp -d)
+(cd ~/g3/pkg && taskset -c 0-7 /usr/local/dev-go/go/bin/go build -onethread -o "$tools/g3" ./cmd/g3)
+taskset -c 0-7 ./specular ivy-test examples/ivy/specs --target examples/ivy/target \
+  --goivy ~/ivy/goivy --g3 "$tools/g3" --depth 3 --seed 42
+```
+
+For each exported method, g3 solves for one index per finite argument domain.
+The runner blocks each complete tuple and requires UNSAT plus the expected
+number of distinct tuples. It orders them by index and enumerates every call
+sequence of the requested depth, checking every prefix. The default limit of
+4,096 sequences per component fails before enumeration if exceeded. Narrow
+the inventory, lower the depth or explicitly increase `--max-cases`.
+Use `--component slot` to focus on one component.
+
+Each sequence starts with fresh state in a Pont synctest bubble. The model
+pass runs Go Ivy's generated class, including executable assertions, and
+saves inputs and expected returns in `<component>/cases.json`. A separate
+test process calls the real implementation with the same seed and cases.
+A mismatch reports the failing prefix. Repeat the command with the same
+inventory, source revisions, depth and seed to regenerate the suite.
+
+This is bounded differential testing. The solver enumerates declared inputs.
+State transitions and checks run in the generated model. Contracts must
+be deterministic and total on those inputs. Return observable rejection
+results for invalid requests. Failed assumptions also fail the model pass.
+The runner checks JSON-encoded return lists, so expose relevant effects and
+events in the contract and adapter. No proof covers missing components,
+unobserved effects, unlisted inputs, longer histories or other schedules.
+The SECDEV 2019 paper describes randomized compositional testing. This mode
+uses finite exhaustive enumeration instead of randomized sampling.
+
 ## Individual Steps
 
 Most users should run `specular run`, which executes every step in order. The commands below are for running or debugging one step at a time.

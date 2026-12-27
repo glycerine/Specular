@@ -1,0 +1,9 @@
+#lang ivy1.7
+individual enabled : bool
+after init { enabled := false }
+action change(v:bool) returns (previous:bool) = {
+    previous := enabled;
+    enabled := v;
+    assert enabled = v
+}
+export change

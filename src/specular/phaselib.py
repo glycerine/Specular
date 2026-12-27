@@ -2849,6 +2849,62 @@ Expected files:
         return self._monitor(ws, "spec-gen.log", "  Monitor: tail -f */.specular-output/spec-gen.log")
 
 
+class IvyPhase(Phase):
+    key = "ivy"
+    title = "Specular — Ivy component generation"
+    usage = """Usage: specular ivy [--agent=NAME] [--artifact=GO_MODULE] [--check|--dry-run] NAME
+
+Generate an Ivy 1.7 model and Go adapter for each component under
+.specular-output/ivy. Uses the modeling brief when available.
+Review the generated adapters before running specular ivy-test.
+"""
+
+    def check(self, ws: Workspace, names: list[str]) -> bool:
+        ok = True
+        for name in names:
+            repo = ws.find_repo_dir(name)
+            found = bool(repo) and (Path(repo) / "go.mod").is_file()
+            print(f"  {name}: {repo}" if found else f"  {name}: missing Go module")
+            ok &= found
+        return ok
+
+    def agent_files(self, ws: Workspace, name: str) -> AgentFiles:
+        wd = ws.work_dir(name)
+        return {"log": wd / "ivy.log", "pid": wd / "ivy.pid", "prompt": wd / ".ivy-prompt.md", "mkdirs": [wd / "ivy"]}
+
+    def build_prompt(self, ws: Workspace, target: str) -> str:
+        name = self.target_name(target)
+        wd = ws.work_dir(name)
+        brief = wd / "modeling-brief.md"
+        prompt = (Path(__file__).parent / "prompts" / "ivy.md").read_text()
+        paths = f"Go module: {ws.find_repo_dir(name)}\nOutput directory: {wd / 'ivy'}\n"
+        if brief.is_file():
+            paths += f"Modeling brief: {brief}\n"
+        return self._with_extra(ws, name, paths + "\n" + prompt)
+
+    def finalize_outputs(
+        self, ws: Workspace, names: list[str], *, adapter: Path, dry_run: bool
+    ) -> list[tuple[str, int]]:
+        from specular.ivy import inventory
+
+        failures = []
+        if not dry_run:
+            for name in names:
+                root = ws.work_dir(name) / "ivy"
+                try:
+                    inventory(root)
+                    if not (root / "coverage.md").read_text().strip():
+                        raise ValueError("missing coverage rationale")
+                except (OSError, ValueError) as exc:
+                    print(f"  {name}: {exc}")
+                    failures.append((name, 1))
+        return failures
+
+    def summarize(self, ws: Workspace, names: list[str]) -> None:
+        for name in names:
+            print(f"  {name}: review models and adapters in {ws.work_dir(name) / 'ivy'}")
+
+
 class HarnessGenerationPhase(Phase):
     key = "harness_generation"
     next_phase_key = "spec_validation"
@@ -4603,6 +4659,7 @@ PHASES: dict[str, Phase] = {
     for p in [
         CodeAnalysisPhase(),
         SpecGenerationPhase(),
+        IvyPhase(),
         HarnessGenerationPhase(),
         BugClassificationPhase(),
         SpecValidationPhase(),
