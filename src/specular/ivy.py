@@ -120,15 +120,23 @@ def solve(actions: Actions, g3: str) -> list[list]:
 
 def run_component(folder: Path, actions: Actions, options) -> None:
     size = sum(math.prod(map(len, ds)) for ds in actions.values())
-    count = size**options.depth
+    random = options.mode == "random"
+    count = options.runs if random else size**options.depth
     if count > options.max_cases:
-        raise ValueError(f"{count} traces exceed --max-cases={options.max_cases}, reduce depth or domains")
-    calls = solve(actions, options.g3)
-    cases = [
-        [{"Method": name, "Args": args} for name, *args in path]
-        for path in itertools.product(calls, repeat=options.depth)
-    ]
-    print(f"{folder.name}: {size} calls, {count} traces, depth {options.depth}, seed {options.seed}", flush=True)
+        raise ValueError(f"{count} traces exceed --max-cases={options.max_cases}")
+    suite = {"seed": options.seed, "depth": options.depth}
+    if random:
+        suite.update(mode="random", domains=actions, cases=[[] for _ in range(count)])
+    else:
+        calls = solve(actions, options.g3)
+        suite["cases"] = [
+            [{"Method": name, "Args": args} for name, *args in path]
+            for path in itertools.product(calls, repeat=options.depth)
+        ]
+    print(
+        f"{folder.name}: {options.mode}, {size} calls, {count} traces, depth {options.depth}, seed {options.seed}",
+        flush=True,
+    )
     env = dict(os.environ, GO_DSIM_SEED=str(options.seed), GOWORK="off", XTRACE_OFF="1")
     with tempfile.TemporaryDirectory(prefix="specular-ivy-") as temp:
         work = Path(temp).resolve()
@@ -142,14 +150,26 @@ def run_component(folder: Path, actions: Actions, options) -> None:
         module = json.loads(run(options.go, "mod", "edit", "-json", str(options.target / "go.mod")))["Module"]["Path"]
         check = module + "/specularivy"
         run(options.go, "mod", "init", check)
-        run(options.go, "work", "init", ".", str(options.target))
+        modules = [".", str(options.target)]
+        if random and options.goivy != options.target:
+            modules.append(str(options.goivy))
+        run(options.go, "work", "init", *modules)
         env["GOWORK"] = str(work / "go.work")
-        run(options.ivy2go, "target=class", "package=oracle", f"outdir={work}", str(folder / "model.ivy"))
+        run(
+            options.ivy2go,
+            "target=gen" if random else "target=class",
+            "package=oracle",
+            f"outdir={work}",
+            str(folder / "model.ivy"),
+        )
         model = work / "model"
         template = Path(__file__).with_name("ivy_driver.go.tmpl").read_text()
         (model / "specular_test.go").write_text(template.replace("MODULE/model", check + "/model"))
         data = model / "suite.json"
-        data.write_text(json.dumps({"seed": options.seed, "depth": options.depth, "cases": cases}))
+        data.write_text(json.dumps(suite))
+        if random:
+            sampler = Path(__file__).with_name("ivy_random.go.tmpl").read_text()
+            (model / "random_test.go").write_text(sampler.replace("MODULE/model", check + "/model"))
         adapter = model / "adapter_test.go"
         adapter.write_text(
             'package oracle_test\nimport "testing"\n'
@@ -164,6 +184,7 @@ def run_component(folder: Path, actions: Actions, options) -> None:
                 "-onethread",
                 "-tags",
                 "synctest",
+                "-ldflags=-s -w",
                 "-timeout=7s",
                 "-count=1",
                 "-run=^TestSpecular$",
@@ -172,6 +193,16 @@ def run_component(folder: Path, actions: Actions, options) -> None:
             print(f"  {stage} passed", flush=True)
 
         test("model")
+        if random:
+            recorded = json.loads(data.read_text())
+            lengths = [len(trace) for trace in recorded["cases"]]
+            if not all(lengths):
+                raise ValueError("randomized model pass produced an empty trace")
+            print(
+                f"  {sum(lengths)} steps, {sum(n < options.depth for n in lengths)} early stops, "
+                f"{recorded.get('relaxations', 0)} relaxed preferences",
+                flush=True,
+            )
         with tempfile.NamedTemporaryFile(dir=folder, delete=False) as output:
             output.write(data.read_bytes())
         Path(output.name).replace(folder / "cases.json")
@@ -184,6 +215,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, prog="specular ivy-test")
     parser.add_argument("specs", type=Path, help="directory containing components.json")
     parser.add_argument("--target", type=Path, required=True, help="Go module root")
+    parser.add_argument("--mode", choices=("exhaustive", "random"), default="exhaustive")
+    parser.add_argument("--runs", type=int, help="traces per component in random mode (default 32)")
     parser.add_argument("--seed", default=1, type=int)
     parser.add_argument("--depth", default=2, type=int)
     parser.add_argument("--max-cases", default=4096, type=int)
@@ -191,12 +224,27 @@ def main(argv=None):
     parser.add_argument("--component", help="test only this inventory entry")
     parser.add_argument("--go", default="/usr/local/dev-go/go/bin/go")
     compiler = parser.add_mutually_exclusive_group()
-    compiler.add_argument("--ivy2go", default="ivy2go")
+    compiler.add_argument("--ivy2go", help="use an existing generator executable")
     compiler.add_argument("--goivy", type=Path, help="build ivy2go from this local checkout")
-    parser.add_argument("--g3", default="g3")
+    parser.add_argument("--g3", help="g3 executable for exhaustive mode")
     args = parser.parse_args(argv)
     if not (0 <= args.seed < 2**64 and 1 <= args.depth <= 64 and args.max_cases > 0):
         parser.error("expected uint64 seed, depth 1..64 and positive case limit")
+    if args.mode == "random":
+        if args.g3:
+            parser.error("random mode uses the g3 library linked into Go Ivy")
+        args.runs = 32 if args.runs is None else args.runs
+        if not 1 <= args.runs <= args.max_cases:
+            parser.error("--runs must be between 1 and --max-cases")
+        if args.ivy2go:
+            parser.error("random mode builds its generator from --goivy PATH")
+        args.goivy = (args.goivy or Path.home() / "ivy/goivy").resolve()
+        if not (args.goivy / "go.mod").is_file():
+            parser.error("random mode needs --goivy PATH to the Go Ivy module")
+    elif args.runs is not None:
+        parser.error("--runs requires --mode random")
+    args.g3 = args.g3 or "g3"
+    args.ivy2go = args.ivy2go or "ivy2go"
     args.target = args.target.resolve()
     for tool in ("go", "ivy2go", "g3"):
         value = getattr(args, tool)
@@ -211,7 +259,7 @@ def main(argv=None):
             if args.goivy:
                 args.ivy2go = str(Path(tools).resolve() / "ivy2go")
                 subprocess.run(
-                    [args.go, "build", "-onethread", "-o", args.ivy2go, "./cmd/ivy2go"],
+                    [args.go, "build", "-onethread", "-ldflags=-s -w", "-o", args.ivy2go, "./cmd/ivy2go"],
                     cwd=args.goivy,
                     env=dict(os.environ, GOWORK="off"),
                     check=True,

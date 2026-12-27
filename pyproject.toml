@@ -46,6 +46,7 @@ include = [
     "/src/specular_cli/__init__.py",
     "/src/specular/**/*.py",
     "/src/specular/ivy_driver.go.tmpl",
+    "/src/specular/ivy_random.go.tmpl",
     "/src/specular/adapters/utils/pricing.json",
     "/src/specular/prompts/**/*.md",
     "/scripts/exp/scheduler.sh",

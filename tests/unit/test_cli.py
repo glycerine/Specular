@@ -43,7 +43,7 @@ commands:
   analyze    Phase 1 - static code analysis -> modeling brief
   specgen    Phase 2 - generate TLA+ specs from the modeling brief
   ivy        Generate Ivy 1.7 component models and Go adapters
-  ivy-test   Check bounded g3 cases against Ivy and Go components
+  ivy-test   Run exhaustive or randomized Ivy component tests
   harness    Phase 2.5 - instrument the system + collect traces
   validate   Phase 3 - trace validation + model checking (bug hunting)
   confirm    Phase 4a - confirm & reproduce model-checking bugs

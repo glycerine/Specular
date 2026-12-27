@@ -458,6 +458,8 @@ implementation pass. The adapter must still be present in the inventory.
   --goivy ~/ivy/goivy --depth 2 --seed 42
 ```
 
+### Exhaustive component tests (default)
+
 To run the included two-component example without an agent, build g3 and use
 the local Go Ivy source. Pont defaults to `/usr/local/dev-go/go/bin/go`.
 Override it with `--go`. Without `--goivy`, the runner uses `ivy2go` on PATH
@@ -492,8 +494,49 @@ results for invalid requests. Failed assumptions also fail the model pass.
 The runner checks JSON-encoded return lists, so expose relevant effects and
 events in the contract and adapter. No proof covers missing components,
 unobserved effects, unlisted inputs, longer histories or other schedules.
-The SECDEV 2019 paper describes randomized compositional testing. This mode
-uses finite exhaustive enumeration instead of randomized sampling.
+
+### Randomized component tests
+
+Use `--mode random` for longer histories and state-dependent input guards.
+The same adapters and finite argument domains work in both modes.
+
+```bash
+taskset -c 0-7 ./specular ivy-test examples/ivy/specs --target examples/ivy/target \
+  --goivy ~/ivy/goivy --mode random --runs 32 --depth 8 --seed 42
+```
+
+This mode builds the generator from the Go Ivy module (default
+`~/ivy/goivy`) and uses its linked g3 solver. It needs a version that
+exports `IvyInputConstraints` for `target=gen`. The standalone `--g3` and
+`--ivy2go` executables apply only to exhaustive mode.
+
+Each run starts from fresh state. At each step the driver shuffles the
+action names and tries them in order until one is enabled. For each action,
+it picks a uniform random preference for each argument. Following Figure 1
+of McMillan and Zuck's SECDEV 2019 paper, the solver checks these preferences
+against the current state, entry guards and declared domains. On conflict
+the driver randomly drops a preference from the unsatisfiable core and
+tries again. State, guards and domains remain mandatory. A solver error
+fails the test. An unsatisfiable action is skipped for this step.
+
+Use leading `require` statements for environment obligations. Checks inside
+the action body still execute. For example, a component can require two
+distinct inputs before updating its state, then assert the resulting state.
+Use booleans, enum ordinals or literal bounded integer ranges. Keep observable
+rejections as return values so the adapter can check them.
+
+`--runs` defaults to 32 per component and is limited by `--max-cases`.
+`--depth` caps the number of calls per run. If every action is disabled,
+the trace ends early. An initially blocked model fails. The runner records
+the sampled calls and expected results in `cases.json`, including the seed,
+domains and number of relaxed preferences. Run index i uses Pont seed
+`seed + i` modulo 2^64 in both passes. Sampling has a separate random
+stream per run. Repeat the same command with the same builds to replay.
+Both modes replace the same case file after a successful model pass.
+
+Sampling can repeat or miss cases. The resulting histories have no
+uniformity or coverage guarantee. The runner drives synchronous adapter
+calls. Autonomous peer outputs must be represented by explicit actions.
 
 ## Individual Steps
 

@@ -40,7 +40,7 @@ COMMANDS: list[tuple[str, str, str]] = [
     ("analyze", "launch/launch_code_analysis.sh", "Phase 1 - static code analysis -> modeling brief"),
     ("specgen", "launch/launch_spec_generation.sh", "Phase 2 - generate TLA+ specs from the modeling brief"),
     ("ivy", "launch/launch_ivy.sh", "Generate Ivy 1.7 component models and Go adapters"),
-    ("ivy-test", "launch/launch_ivy_test.sh", "Check bounded g3 cases against Ivy and Go components"),
+    ("ivy-test", "launch/launch_ivy_test.sh", "Run exhaustive or randomized Ivy component tests"),
     ("harness", "launch/launch_harness_generation.sh", "Phase 2.5 - instrument the system + collect traces"),
     ("validate", "launch/launch_spec_validation.sh", "Phase 3 - trace validation + model checking (bug hunting)"),
     ("confirm", "launch/launch_bug_confirmation.sh", "Phase 4a - confirm & reproduce model-checking bugs"),

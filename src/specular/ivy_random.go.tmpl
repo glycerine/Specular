@@ -1,0 +1,106 @@
+// Linked only into randomized tests. Go Ivy's solver uses g3 in-process.
+package oracle_test
+
+import (
+	"math/rand/v2"
+	"sort"
+	"strconv"
+	"testing"
+
+	oracle "MODULE/model"
+	"github.com/glycerine/ivy/goivy"
+)
+
+func init() { sampleNext = randomCall }
+
+func literal(t *testing.T, p *goivy.Const, n int) goivy.Expr {
+	t.Helper()
+	switch s := p.CSort.(type) {
+	case *goivy.BooleanSort:
+		if n == 0 {
+			return goivy.False
+		}
+		if n == 1 {
+			return goivy.True
+		}
+	case *goivy.LogicEnumeratedSort:
+		if n >= 0 && n < len(s.Extension) {
+			return goivy.NewConst(s.Extension[n], s)
+		}
+	case *goivy.RangeSort:
+		lo, e1 := strconv.Atoi(s.LbString())
+		hi, e2 := strconv.Atoi(s.UbString())
+		if e1 == nil && e2 == nil && n >= lo && n <= hi {
+			return goivy.NewConst(strconv.Itoa(n), s)
+		}
+	}
+	t.Fatalf("invalid domain value %d or unsupported sort %v for %s", n, p.CSort, p.Name)
+	return nil
+}
+
+// Choose the next action without replacement until one is enabled.
+// SolveRandom (SECDEV 2019, Fig. 1) relaxes only argument preferences,
+// never the current state, entry guard, or declared finite domains.
+func randomCall(t *testing.T, s *oracle.State, tests *suite, rng *rand.Rand) (call, bool) {
+	names := make([]string, 0, len(tests.Domains))
+	for name := range tests.Domains {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	rng.Shuffle(len(names), func(i, j int) { names[i], names[j] = names[j], names[i] })
+	for _, name := range names {
+		if args, ok := solveInputs(t, s, name, tests, rng); ok {
+			return call{Method: name, Args: args}, true
+		}
+	}
+	return call{}, false
+}
+
+func solveInputs(t *testing.T, s *oracle.State, name string, tests *suite, rng *rand.Rand) ([]int, bool) {
+	hard, params, err := oracle.IvyInputConstraints(s, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	domains := tests.Domains[name]
+	if len(params) != len(domains) {
+		t.Fatalf("%s: expected %d domains", name, len(params))
+	}
+	choices := make([][]goivy.Expr, len(params))
+	prefs := make([]goivy.Expr, len(params))
+	for i, p := range params {
+		for _, n := range domains[i] {
+			choices[i] = append(choices[i], &goivy.Eq{T1: p, T2: literal(t, p, n)})
+		}
+		hard.Fmlas = append(hard.Fmlas, &goivy.LogicOr{Terms: choices[i]})
+		prefs[i] = choices[i][rng.IntN(len(choices[i]))]
+	}
+	sol := goivy.NewSolver(nil, goivy.DefaultSolverOptions())
+	defer sol.Close()
+	model, err := sol.GetModelClausesWithSoftAssumptions(hard, prefs, func(n int) int {
+		tests.Relaxations++
+		return rng.IntN(n)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if model == nil {
+		return nil, false
+	}
+	args := make([]int, 0, len(params))
+	for i, options := range choices {
+		for j, eq := range options {
+			match, err := sol.EvalFormula(model.Model, eq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if match {
+				args = append(args, domains[i][j])
+				break
+			}
+		}
+		if len(args) != i+1 {
+			t.Fatalf("%s: no value for %s in g3 model", name, params[i].Name)
+		}
+	}
+	return args, true
+}

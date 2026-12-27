@@ -12,7 +12,8 @@ two exported actions. Use lower-case component IDs, digits, _ or - with a
 leading letter. Give each argument a nonempty list of distinct integer
 representatives. Encode booleans as 0 and 1 and enums by declaration order.
 Include equality, boundary values, duplicate messages, failures, and relevant
-just-inside and just-outside cases. The runner enumerates their full product.
+just-inside and just-outside cases. The default mode enumerates their full product. Random mode uses these
+same domains as hard constraints and samples input preferences.
 Keep the square of the total number of calls per component within 4096 by
 default. State all reductions explicitly.
 
@@ -22,7 +23,10 @@ state variable in after init. Export total input actions and use explicit
 return values for rejection, observable state, messages and errors. Encode
 environment events such as timer firings as explicit actions. Put safety
 checks in executable assert statements inside actions. Do not use assume
-or require to suppress failures. Avoid native snippets, external imports,
+or require to suppress failures. If explicitly targeting random-only testing,
+put genuine environment preconditions in leading require statements, before
+any effect or assertion. Explain these in coverage.md. Check target=gen
+with Go Ivy and document that exhaustive mode requires total actions. Avoid native snippets, external imports,
 havoc, and unbounded sorts. Generate with ivy2go target=class package=oracle
 in a temporary directory and verify all Ext method names and signatures.
 Every exported method must appear in components.json.
