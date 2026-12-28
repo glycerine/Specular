@@ -32,7 +32,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 BASH_HELP = """\
 usage: specular <command> [options] "name|github|lang|reference" [...]
 
-A framework for finding deep bugs in system code using TLA+.
+A framework for finding deep bugs in system code using TLA+, Ivy, and Veil.
 
 commands:
   run        Run the full pipeline (all phases: analysis -> classification)
@@ -44,6 +44,8 @@ commands:
   specgen    Phase 2 - generate TLA+ specs from the modeling brief
   ivy        Generate Ivy 1.7 component models and Go adapters
   ivy-test   Run exhaustive or randomized Ivy component tests
+  veil       Generate Veil component models and Go adapters
+  veil-test  Run exhaustive or randomized Veil component tests
   harness    Phase 2.5 - instrument the system + collect traces
   validate   Phase 3 - trace validation + model checking (bug hunting)
   confirm    Phase 4a - confirm & reproduce model-checking bugs

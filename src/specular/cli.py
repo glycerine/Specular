@@ -41,6 +41,8 @@ COMMANDS: list[tuple[str, str, str]] = [
     ("specgen", "launch/launch_spec_generation.sh", "Phase 2 - generate TLA+ specs from the modeling brief"),
     ("ivy", "launch/launch_ivy.sh", "Generate Ivy 1.7 component models and Go adapters"),
     ("ivy-test", "launch/launch_ivy_test.sh", "Run exhaustive or randomized Ivy component tests"),
+    ("veil", "launch/launch_veil.sh", "Generate Veil component models and Go adapters"),
+    ("veil-test", "launch/launch_veil_test.sh", "Run exhaustive or randomized Veil component tests"),
     ("harness", "launch/launch_harness_generation.sh", "Phase 2.5 - instrument the system + collect traces"),
     ("validate", "launch/launch_spec_validation.sh", "Phase 3 - trace validation + model checking (bug hunting)"),
     ("confirm", "launch/launch_bug_confirmation.sh", "Phase 4a - confirm & reproduce model-checking bugs"),
@@ -50,7 +52,7 @@ COMMANDS: list[tuple[str, str, str]] = [
 ]
 
 AGENT_COMMANDS = frozenset(
-    {"run", "ci", "batch", "analyze", "specgen", "ivy", "harness", "validate", "confirm", "classify", "review"}
+    {"run", "ci", "batch", "analyze", "specgen", "ivy", "veil", "harness", "validate", "confirm", "classify", "review"}
 )
 
 
@@ -59,7 +61,7 @@ def help_text() -> str:
     lines = [
         f'usage: {PROG} <command> [options] "name|github|lang|reference" [...]',
         "",
-        "A framework for finding deep bugs in system code using TLA+.",
+        "A framework for finding deep bugs in system code using TLA+, Ivy, and Veil.",
         "",
         "commands:",
     ]

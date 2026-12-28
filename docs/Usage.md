@@ -538,6 +538,73 @@ Sampling can repeat or miss cases. The resulting histories have no
 uniformity or coverage guarantee. The runner drives synchronous adapter
 calls. Autonomous peer outputs must be represented by explicit actions.
 
+## Veil component tests for Go
+
+Generate one executable Veil model and Go adapter per component with your
+configured agent. Specular includes the modeling brief when one is available.
+Use `--dry-run` to inspect the prompt without launching the agent.
+
+```bash
+./specular veil --agent=codex --artifact=/path/to/go-module demo
+```
+
+Review the component boundaries and abstractions in
+`.specular-output/veil/coverage.md` and inspect the Lean and Go code before
+executing it. Then run the model and replay its predictions on the Go module.
+
+```bash
+./specular veil-test .specular-output/veil --target /path/to/go-module --depth 3 --seed 42
+```
+
+The runner expects a built Veil 2 checkout at
+`~/go/src/github.com/verse-lab/veil` (override with `--veil`). Run
+`lake build Veil` there first if necessary. Specular uses `lean --run` in the
+checkout with the compiled Lake libraries and the project's Lean toolchain.
+It also needs g3 with SMT-LIB stdin support and Pont at
+`/usr/local/dev-go/go/bin/go`. Override the executables with `--lean`,
+`--g3` and `--go`.
+
+Try the [example models](../examples/veil/specs) on the same Go module
+as the Ivy examples without running an agent.
+
+```bash
+./specular veil-test examples/veil/specs --target examples/ivy/target --depth 3
+./specular veil-test examples/veil/specs --target examples/ivy/target \
+  --component slot --mode random --runs 8 --depth 6 --seed 42
+```
+
+Each entry of `components.json` lists methods and finite integer domains
+as in the Ivy workflow. Each component directory contains an `adapter.go`
+with the same `newComponent` interface and a `model.lean` defining
+`veil module Component`. Use `#gen_state`, `#gen_spec` and `#gen_executable`
+with concrete finite labels, an empty theory and decidable assumptions and
+invariants. The model's `input` must map labels one-to-one onto all declared
+calls. Its `observe` returns the JSON outputs for a label and post-state.
+See the [generation prompt](../src/specular/prompts/veil.md) for the signatures.
+
+Veil executes the initializer and computes all enabled successors at every
+visited prefix. Specular checks invariants on the initial state and every
+such successor, including unselected alternatives in random mode. Assertions,
+divergence, ambiguous outcomes and an initially blocked model fail the run.
+Model choices such as peer responses as explicit inputs. A later state with
+no enabled actions ends its trace early.
+
+* **Exhaustive** uses g3 to enumerate argument tuples and explores every
+  enabled history up to `--depth` (default 2). The full number of possible
+  calls raised to that depth must fit `--max-cases` (default 4096).
+* **Random** selects an enabled method uniformly and samples one preference
+  per argument. If the combination is disabled, g3 finds an enabled call by
+  relaxing preferences from unsatisfiable cores. Each of the `--runs` traces
+  (default 32) uses the base seed plus its zero-based index. This mode samples
+  histories while still enumerating the finite labels at each visited state.
+
+A successful model pass writes `cases.json` in each selected component
+directory. Use `--model-only` to stop there. Otherwise Pont runs each trace
+on a fresh instance inside a synctest bubble with `-onethread -tags synctest`.
+A mismatch reports the seed, case, step, call prefix and both results.
+These tests cover the chosen bounds and abstraction. They provide no proof
+about unbounded histories or omitted inputs.
+
 ## Individual Steps
 
 Most users should run `specular run`, which executes every step in order. The commands below are for running or debugging one step at a time.

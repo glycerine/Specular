@@ -45,6 +45,9 @@ dev-mode-dirs = ["src"]
 include = [
     "/src/specular_cli/__init__.py",
     "/src/specular/**/*.py",
+    "/src/specular/component_driver.go.tmpl",
+    "/src/specular/replay_driver.go.tmpl",
+    "/src/specular/veil_driver.lean.tmpl",
     "/src/specular/ivy_driver.go.tmpl",
     "/src/specular/ivy_random.go.tmpl",
     "/src/specular/adapters/utils/pricing.json",

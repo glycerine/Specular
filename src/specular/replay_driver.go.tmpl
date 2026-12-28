@@ -1,0 +1,19 @@
+package oracle_test
+
+import "testing"
+
+func TestSpecular(t *testing.T) {
+	tests := readSuite(t)
+	tests.run(t, func(t *testing.T, i int, trace []call) {
+		if len(trace) == 0 || len(trace) > tests.Depth {
+			t.Fatal("invalid trace length")
+		}
+		step := newComponent(t)
+		for j, c := range trace {
+			got := encode(step(c.Method, c.Args))
+			if want := encode(c.Want); got != want {
+				t.Fatalf("mismatch seed=%d case=%d step=%d prefix=%s got=%s want=%s", tests.Seed, i, j, encode(trace[:j+1]), got, want)
+			}
+		}
+	})
+}

@@ -1,0 +1,59 @@
+-- Appended to a standalone Veil module. Only the extracted initializer and
+-- transition function can produce a state. The model projects observations.
+namespace Specular
+open Veil Component
+abbrev Store := State FieldConcreteType
+
+def checked (where_ : String) (results : List (ExecutionResult Int Store Unit)) :
+    IO (Option Store) := do
+  match results with
+  | [] => return none
+  | [.success _ s] =>
+    unless decide (Invariants Theory Store FieldConcreteType {} s) do
+      throw <| IO.userError s!"Veil invariant violation after {where_}"
+    return some s
+  | [.assertionFailure code _] =>
+    throw <| IO.userError s!"Veil assertion failed in {where_} ({code})"
+  | [.divergence] => throw <| IO.userError s!"Veil divergence in {where_}"
+  | _ => throw <| IO.userError s!"ambiguous Veil outcomes in {where_}"
+
+def send (value : Lean.Json) : IO Unit := do
+  let out ← IO.getStdout
+  out.putStrLn ("SPECULAR " ++ value.compress)
+  out.flush
+
+def serve : IO Unit := do
+  unless decide (Assumptions Theory {}) do
+    throw <| IO.userError "Veil theory assumptions failed"
+  let some start ← checked "initializer" (Extract.extractAllResults
+    (initializer.ext.extracted Theory Store) {} default)
+    | throw <| IO.userError "no Veil initial state"
+  let labels := (Enumeration.allValues (α := Label)).toArray
+  send (Lean.toJson (labels.map input))
+  let stdin ← IO.getStdin
+  -- Keep just the current path's successor tables for backtracking.
+  let mut stack : Array (Array (Option Store)) := #[]
+  repeat
+    let line ← stdin.getLine
+    if line.isEmpty then break
+    let .ok json := Lean.Json.parse line | throw <| IO.userError "invalid request"
+    let .ok (depth, idx) := Lean.fromJson? (α := Nat × Nat) json
+      | throw <| IO.userError "invalid step"
+    let mut current := start
+    if depth > 0 then
+      let some row := stack[depth-1]? | throw <| IO.userError "missing parent"
+      let some (some s) := row[idx]? | throw <| IO.userError "disabled transition"
+      current := s
+    let mut nextStates := #[]
+    let mut enabled := #[]
+    for l in labels, i in [:labels.size] do
+      let next ← checked (Lean.toJson (input l)).compress
+        (Extract.extractAllResults (NextAct.extracted Theory Store l) {} current)
+      nextStates := nextStates.push next
+      if let some s := next then
+        enabled := enabled.push (i, observe l s)
+    stack := (stack.extract 0 depth).push nextStates
+    send (Lean.toJson enabled)
+end Specular
+
+def main : IO Unit := Specular.serve

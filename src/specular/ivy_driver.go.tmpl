@@ -1,38 +1,17 @@
-// Generated in a temporary module. The oracle pass uses a stub adapter.
 package oracle_test
 
 import (
-	"encoding/json"
-	"fmt"
 	"math/rand/v2"
 	"os"
 	"reflect"
-	"runtime"
-	"strconv"
 	"strings"
 	"testing"
-	"testing/synctest"
 
 	oracle "MODULE/model"
 )
 
-type call struct {
-	Method string
-	Args   []int
-	Want   []any
-}
-
 // The exhaustive driver has no dependency on the Go Ivy solver.
 var sampleNext func(*testing.T, *oracle.State, *suite, *rand.Rand) (call, bool)
-
-type suite struct {
-	Mode        string             `json:"mode,omitempty"`
-	Domains     map[string][][]int `json:"domains,omitempty"`
-	Relaxations int                `json:"relaxations,omitempty"`
-	Seed        uint64             `json:"seed"`
-	Depth       int                `json:"depth"`
-	Cases       [][]call           `json:"cases"`
-}
 
 func invoke(t *testing.T, s *oracle.State, c call) []any {
 	m := reflect.ValueOf(s).MethodByName(c.Method)
@@ -70,26 +49,8 @@ func invoke(t *testing.T, s *oracle.State, c call) []any {
 	return out
 }
 
-func encode(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		panic(err)
-	}
-	return string(b)
-}
-
 func TestSpecular(t *testing.T) {
-	replay := os.Getenv("IVY_PASS") == "implementation"
-	data, err := os.ReadFile("suite.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var tests suite
-	decoder := json.NewDecoder(strings.NewReader(string(data)))
-	decoder.UseNumber()
-	if err := decoder.Decode(&tests); err != nil {
-		t.Fatal(err)
-	}
+	tests := readSuite(t)
 	random := tests.Mode == "random"
 	seen := map[string]bool{}
 	if random {
@@ -103,72 +64,41 @@ func TestSpecular(t *testing.T) {
 			seen[name] = true
 		}
 	}
-	for i, trace := range tests.Cases {
+
+	tests.run(t, func(t *testing.T, i int, trace []call) {
 		if !random && len(trace) != tests.Depth {
 			t.Fatal("incomplete trace")
 		}
-		completed := false
-		if !t.Run(strconv.Itoa(i), func(t *testing.T) {
-			// Replaying a trace uses the same Pont schedule seed as its model pass.
-			scheduleSeed := tests.Seed
-			if random {
-				scheduleSeed += uint64(i)
+		s := oracle.NewState()
+		s.Init()
+		if random {
+			rng := rand.New(rand.NewPCG(tests.Seed, uint64(i)))
+			for j := 0; j < tests.Depth; j++ {
+				c, ok := sampleNext(t, s, tests, rng)
+				if !ok {
+					break
+				}
+				c.Want = invoke(t, s, c)
+				tests.Cases[i] = append(tests.Cases[i], c)
 			}
-			runtime.ResetDsimSeed(scheduleSeed)
-			synctest.Test(t, func(t *testing.T) {
-				if replay {
-					step := newComponent(t)
-					for j, c := range trace {
-						got := encode(step(c.Method, c.Args))
-						if want := encode(c.Want); got != want {
-							t.Fatalf("mismatch seed=%d case=%d step=%d prefix=%s got=%s want=%s", tests.Seed, i, j, encode(trace[:j+1]), got, want)
-						}
-					}
-					completed = true
-					return
-				}
-				s := oracle.NewState()
-				s.Init()
-				if random {
-					rng := rand.New(rand.NewPCG(tests.Seed, uint64(i)))
-					for j := 0; j < tests.Depth; j++ {
-						c, ok := sampleNext(t, s, &tests, rng)
-						if !ok {
-							break
-						}
-						c.Want = invoke(t, s, c)
-						tests.Cases[i] = append(tests.Cases[i], c)
-					}
-					if len(tests.Cases[i]) == 0 {
-						t.Fatal("no action enabled in initial state")
-					}
-					completed = true
-					return
-				}
-				for j, c := range trace {
-					want := invoke(t, s, c)
-					seen[c.Method] = true
-					trace[j].Want = want
-				}
-				completed = true
-			})
-		}) {
+			if len(tests.Cases[i]) == 0 {
+				t.Fatal("no action enabled in initial state")
+			}
 			return
 		}
-		if !completed {
-			t.Fatalf("case %d did not complete", i)
+		for j, c := range trace {
+			want := invoke(t, s, c)
+			seen[c.Method] = true
+			trace[j].Want = want
+		}
+	})
+	for i := 0; i < reflect.TypeOf(new(oracle.State)).NumMethod(); i++ {
+		name := reflect.TypeOf(new(oracle.State)).Method(i).Name
+		if strings.HasPrefix(name, "Ext") && !seen[name] {
+			t.Fatalf("no input for exported action %s at depth %d", name, tests.Depth)
 		}
 	}
-	if !replay {
-		for i := 0; i < reflect.TypeOf(new(oracle.State)).NumMethod(); i++ {
-			name := reflect.TypeOf(new(oracle.State)).Method(i).Name
-			if strings.HasPrefix(name, "Ext") && !seen[name] {
-				t.Fatalf("no input for exported action %s at depth %d", name, tests.Depth)
-			}
-		}
-		if err := os.WriteFile("suite.json", []byte(encode(tests)), 0600); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile("suite.json", []byte(encode(tests)), 0600); err != nil {
+		t.Fatal(err)
 	}
-	fmt.Printf("Specular %s seed=%d cases=%d\n", os.Getenv("IVY_PASS"), tests.Seed, len(tests.Cases))
 }

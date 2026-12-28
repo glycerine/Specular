@@ -2849,15 +2849,9 @@ Expected files:
         return self._monitor(ws, "spec-gen.log", "  Monitor: tail -f */.specular-output/spec-gen.log")
 
 
-class IvyPhase(Phase):
-    key = "ivy"
-    title = "Specular — Ivy component generation"
-    usage = """Usage: specular ivy [--agent=NAME] [--artifact=GO_MODULE] [--check|--dry-run] NAME
-
-Generate an Ivy 1.7 model and Go adapter for each component under
-.specular-output/ivy. Uses the modeling brief when available.
-Review the generated adapters before running specular ivy-test.
-"""
+class ComponentPhase(Phase):
+    def validate_inventory(self, root: Path) -> None:
+        raise NotImplementedError
 
     def check(self, ws: Workspace, names: list[str]) -> bool:
         ok = True
@@ -2870,14 +2864,19 @@ Review the generated adapters before running specular ivy-test.
 
     def agent_files(self, ws: Workspace, name: str) -> AgentFiles:
         wd = ws.work_dir(name)
-        return {"log": wd / "ivy.log", "pid": wd / "ivy.pid", "prompt": wd / ".ivy-prompt.md", "mkdirs": [wd / "ivy"]}
+        return {
+            "log": wd / f"{self.key}.log",
+            "pid": wd / f"{self.key}.pid",
+            "prompt": wd / f".{self.key}-prompt.md",
+            "mkdirs": [wd / self.key],
+        }
 
     def build_prompt(self, ws: Workspace, target: str) -> str:
         name = self.target_name(target)
         wd = ws.work_dir(name)
         brief = wd / "modeling-brief.md"
-        prompt = (Path(__file__).parent / "prompts" / "ivy.md").read_text()
-        paths = f"Go module: {ws.find_repo_dir(name)}\nOutput directory: {wd / 'ivy'}\n"
+        prompt = (Path(__file__).parent / "prompts" / f"{self.key}.md").read_text()
+        paths = f"Go module: {ws.find_repo_dir(name)}\nOutput directory: {wd / self.key}\n"
         if brief.is_file():
             paths += f"Modeling brief: {brief}\n"
         return self._with_extra(ws, name, paths + "\n" + prompt)
@@ -2885,14 +2884,12 @@ Review the generated adapters before running specular ivy-test.
     def finalize_outputs(
         self, ws: Workspace, names: list[str], *, adapter: Path, dry_run: bool
     ) -> list[tuple[str, int]]:
-        from specular.ivy import inventory
-
         failures = []
         if not dry_run:
             for name in names:
-                root = ws.work_dir(name) / "ivy"
+                root = ws.work_dir(name) / self.key
                 try:
-                    inventory(root)
+                    self.validate_inventory(root)
                     if not (root / "coverage.md").read_text().strip():
                         raise ValueError("missing coverage rationale")
                 except (OSError, ValueError) as exc:
@@ -2902,7 +2899,39 @@ Review the generated adapters before running specular ivy-test.
 
     def summarize(self, ws: Workspace, names: list[str]) -> None:
         for name in names:
-            print(f"  {name}: review models and adapters in {ws.work_dir(name) / 'ivy'}")
+            print(f"  {name}: review models and adapters in {ws.work_dir(name) / self.key}")
+
+
+class IvyPhase(ComponentPhase):
+    key = "ivy"
+    title = "Specular — Ivy component generation"
+    usage = """Usage: specular ivy [--agent=NAME] [--artifact=GO_MODULE] [--check|--dry-run] NAME
+
+Generate an Ivy 1.7 model and Go adapter for each component under
+.specular-output/ivy. Uses the modeling brief when available.
+Review the generated adapters before running specular ivy-test.
+"""
+
+    def validate_inventory(self, root: Path) -> None:
+        from specular.ivy import inventory
+
+        inventory(root)
+
+
+class VeilPhase(ComponentPhase):
+    key = "veil"
+    title = "Specular — Veil component generation"
+    usage = """Usage: specular veil [--agent=NAME] [--artifact=GO_MODULE] [--check|--dry-run] NAME
+
+Generate a Veil model and Go adapter for each component under
+.specular-output/veil. Uses the modeling brief when available.
+Review the generated code before running specular veil-test.
+"""
+
+    def validate_inventory(self, root: Path) -> None:
+        from specular.veil import inventory
+
+        inventory(root)
 
 
 class HarnessGenerationPhase(Phase):
@@ -4660,6 +4689,7 @@ PHASES: dict[str, Phase] = {
         CodeAnalysisPhase(),
         SpecGenerationPhase(),
         IvyPhase(),
+        VeilPhase(),
         HarnessGenerationPhase(),
         BugClassificationPhase(),
         SpecValidationPhase(),
